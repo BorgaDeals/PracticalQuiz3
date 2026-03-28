@@ -1,0 +1,209 @@
+```html
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Solar System</title>
+<style>
+body{margin:0;overflow:hidden;background:black}
+#tabbar{position:fixed;top:10px;width:100%;text-align:center;z-index:10}
+button{margin:3px;padding:6px 12px;background:#111;color:#ccc;border:1px solid #444;cursor:pointer}
+button.active{background:#ffc33c;color:black}
+</style>
+</head>
+
+<body>
+
+<div id="tabbar">
+<button onclick="zoomTo('sun')">Sun</button>
+<button onclick="zoomTo('mercury')">Mercury</button>
+<button onclick="zoomTo('venus')">Venus</button>
+<button onclick="zoomTo('earth')">Earth</button>
+<button onclick="zoomTo('mars')">Mars</button>
+<button onclick="zoomTo('jupiter')">Jupiter</button>
+<button onclick="zoomTo('saturn')">Saturn</button>
+<button onclick="zoomTo('uranus')">Uranus</button>
+<button onclick="zoomTo('neptune')">Neptune</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+
+// SCENE
+var scene = new THREE.Scene();
+
+var camera = new THREE.PerspectiveCamera(60, window.innerWidth/window.innerHeight, 0.1, 5000);
+camera.position.set(0,30,120);
+
+var renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.body.appendChild(renderer.domElement);
+
+// LIGHT
+scene.add(new THREE.AmbientLight(0xffffff,1));
+var sunLight = new THREE.PointLight(0xffffff,25,2000);
+scene.add(sunLight);
+
+// LOADER
+var loader = new THREE.TextureLoader();
+
+// SAFE MATERIAL (prevents black screen if texture fails)
+function safeMaterial(path,color){
+  let mat = new THREE.MeshPhongMaterial({color:color});
+  loader.load(path,
+    tex=>{ mat.map = tex; mat.needsUpdate=true; },
+    undefined,
+    ()=>{}
+  );
+  return mat;
+}
+
+// TEXTURES
+const TEX = {
+  sun:"texture/2k_sun.jpg",
+  mercury:"texture/2k_mercury.jpg",
+  venus:"texture/2k_venus_surface.jpg",
+  earth:"texture/2k_earth_daymap.jpg",
+  mars:"texture/2k_mars.jpg",
+  jupiter:"texture/2k_jupiter.jpg",
+  saturn:"texture/2k_saturn.jpg",
+  uranus:"texture/2k_uranus.jpg",
+  neptune:"texture/2k_neptune.jpg",
+  moon:"texture/2k_moon.jpg",
+  ring:"texture/2k_saturn_ring_alpha.png",
+  stars:"texture/2k_stars_milky_way.jpg"
+};
+
+// BACKGROUND
+var sky = new THREE.Mesh(
+  new THREE.SphereGeometry(2000,32,32),
+  new THREE.MeshBasicMaterial({
+    map: loader.load(TEX.stars),
+    side: THREE.BackSide
+  })
+);
+scene.add(sky);
+
+// SUN
+var sun = new THREE.Mesh(
+  new THREE.SphereGeometry(6,32,32),
+  new THREE.MeshBasicMaterial({
+    map: loader.load(TEX.sun),
+    color:0xffffff
+  })
+);
+scene.add(sun);
+
+// PLANET FUNCTION
+function createPlanet(name,size,dist,orbitSpeed,spinSpeed,color){
+  let pivot = new THREE.Group();
+
+  let mesh = new THREE.Mesh(
+    new THREE.SphereGeometry(size,32,32),
+    safeMaterial(TEX[name],color)
+  );
+
+  mesh.position.x = dist;
+  pivot.add(mesh);
+  scene.add(pivot);
+
+  return {pivot,mesh,orbitSpeed,spinSpeed};
+}
+
+// PLANETS
+var planets={
+  mercury:createPlanet("mercury",1,12,0.01,0.02,0x888888),
+  venus:createPlanet("venus",1.3,18,0.007,0.01,0xe8cda0),
+  earth:createPlanet("earth",1.4,25,0.005,0.02,0x4fa3e0),
+  mars:createPlanet("mars",1.1,32,0.004,0.018,0xc1440e),
+  jupiter:createPlanet("jupiter",3,45,0.002,0.04,0xc88b3a),
+  saturn:createPlanet("saturn",2.5,58,0.0015,0.035,0xe4d191),
+  uranus:createPlanet("uranus",2,70,0.001,0.02,0x7de8e8),
+  neptune:createPlanet("neptune",2,85,0.0008,0.02,0x4b70dd)
+};
+
+// SATURN RING
+var ring = new THREE.Mesh(
+  new THREE.RingGeometry(3,5,64),
+  new THREE.MeshBasicMaterial({
+    map: loader.load(TEX.ring),
+    side: THREE.DoubleSide,
+    transparent:true
+  })
+);
+ring.rotation.x = Math.PI/2;
+planets.saturn.mesh.add(ring);
+
+// MOON
+var moonPivot = new THREE.Group();
+var moon = new THREE.Mesh(
+  new THREE.SphereGeometry(0.4,16,16),
+  safeMaterial(TEX.moon,0xaaaaaa)
+);
+moon.position.x = 2;
+moonPivot.add(moon);
+planets.earth.mesh.add(moonPivot);
+
+// CAMERA TRACKING (SMOOTH)
+let targetPlanet = null;
+
+function zoomTo(name){
+  targetPlanet = name;
+}
+
+// CLOCK FOR SMOOTH MOTION
+var clock = new THREE.Clock();
+
+// ANIMATION LOOP
+function animate(){
+  requestAnimationFrame(animate);
+
+  var delta = clock.getDelta();
+
+  // SUN ROTATION
+  sun.rotation.y += 0.3 * delta;
+
+  // PLANETS (SMOOTH)
+  Object.values(planets).forEach(p=>{
+    p.pivot.rotation.y += p.orbitSpeed * 60 * delta;
+    p.mesh.rotation.y  += p.spinSpeed  * 60 * delta;
+  });
+
+  // MOON
+  moonPivot.rotation.y += 0.8 * delta;
+
+  // CAMERA FOLLOW (SMOOTH)
+  if(targetPlanet){
+    let target = new THREE.Vector3();
+
+    if(targetPlanet === "sun"){
+      target.set(0,0,0);
+    } else {
+      planets[targetPlanet].mesh.getWorldPosition(target);
+    }
+
+    let desired = new THREE.Vector3(
+      target.x + 10,
+      target.y + 5,
+      target.z + 10
+    );
+
+    camera.position.lerp(desired, 0.08);
+    camera.lookAt(target);
+  }
+
+  renderer.render(scene,camera);
+}
+animate();
+
+// RESIZE
+window.addEventListener('resize',()=>{
+  camera.aspect = window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth,window.innerHeight);
+});
+
+</script>
+</body>
+</html>
+```
